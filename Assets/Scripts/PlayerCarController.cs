@@ -2,6 +2,7 @@ using System.Collections;
 using UnityEngine;
 using static RaceUIManager;
 
+[RequireComponent(typeof(Rigidbody))]
 public class PlayerCarController : MonoBehaviour, IRaceParticipant
 {
     [Header("Wheels collider")]
@@ -60,6 +61,8 @@ public class PlayerCarController : MonoBehaviour, IRaceParticipant
             carRigidbody = gameObject.AddComponent<Rigidbody>();
 
         carRigidbody.centerOfMass = new Vector3(0, centerOfMassHeight, 0);
+        carRigidbody.interpolation = RigidbodyInterpolation.Interpolate;
+        carRigidbody.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
         ConfigureWheelColliders();
     }
 
@@ -252,8 +255,9 @@ public class PlayerCarController : MonoBehaviour, IRaceParticipant
 
             if (!IsGrounded())
             {
-                Quaternion targetRotation = Quaternion.Euler(0, transform.eulerAngles.y, 0);
-                transform.rotation = Quaternion.Slerp(transform.rotation, targetRotation, Time.fixedDeltaTime * 2.0f);
+                Quaternion targetRotation = Quaternion.Euler(0, carRigidbody.rotation.eulerAngles.y, 0);
+                Quaternion nextRotation = Quaternion.Slerp(carRigidbody.rotation, targetRotation, Time.fixedDeltaTime * 2.0f);
+                carRigidbody.MoveRotation(nextRotation);
             }
         }
     }

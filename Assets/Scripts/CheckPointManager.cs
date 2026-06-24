@@ -59,14 +59,17 @@ public class CheckPointManager : MonoBehaviour
             float heightOffset = 5f;
             Vector3 spawnPosition = lastCheckpointPosition + new Vector3(0, heightOffset, 0);
 
-            currentPlayerCar.transform.position = spawnPosition;
-
             Rigidbody rb = currentPlayerCar.GetComponent<Rigidbody>();
             if (rb != null)
             {
+                rb.position = spawnPosition;
                 rb.linearVelocity = Vector3.zero;
                 rb.angularVelocity = Vector3.zero;
                 rb.WakeUp();
+            }
+            else
+            {
+                currentPlayerCar.transform.position = spawnPosition;
             }
 
             Debug.Log("Respawned: " + currentPlayerCar.name + " at " + spawnPosition);
