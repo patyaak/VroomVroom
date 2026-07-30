@@ -15,6 +15,7 @@ public class TImer : MonoBehaviour
     public OpponentCar opponentCar1;
     public OpponentCar opponentCar2;
     public OpponentCar opponentCar3;
+    public OpponentCarSplineFollower[] splineOpponentCars;
 
     public Text countDownText;
     public bool countdownFinished = false;
@@ -47,6 +48,8 @@ public class TImer : MonoBehaviour
         opponentCar1.movingSpeed = 0f;
         opponentCar2.movingSpeed = 0f;
         opponentCar3.movingSpeed = 0f;
+
+        SetSplineOpponentMovement(false);
     }
 
     public void OkbuttonClick()
@@ -85,6 +88,8 @@ public class TImer : MonoBehaviour
             opponentCar1.movingSpeed = 0f;
             opponentCar2.movingSpeed = 0f;
             opponentCar3.movingSpeed = 0f;
+
+            SetSplineOpponentMovement(false);
         }
     }
 
@@ -108,6 +113,7 @@ public class TImer : MonoBehaviour
         opponentCar1.movingSpeed = 16f;
         opponentCar2.movingSpeed = 18f;
         opponentCar3.movingSpeed = 17f;
+        SetSplineOpponentMovement(true);
 
         // Start the race timer now
         raceUIManager.StartRace();
@@ -116,5 +122,21 @@ public class TImer : MonoBehaviour
         countDownText.gameObject.SetActive(false);
 
         countdownFinished = true;
+    }
+
+    private void SetSplineOpponentMovement(bool canMove)
+    {
+        if (splineOpponentCars == null || splineOpponentCars.Length == 0)
+        {
+            splineOpponentCars = FindObjectsOfType<OpponentCarSplineFollower>();
+        }
+
+        foreach (OpponentCarSplineFollower splineOpponentCar in splineOpponentCars)
+        {
+            if (splineOpponentCar != null)
+            {
+                splineOpponentCar.SetMovementEnabled(canMove);
+            }
+        }
     }
 }

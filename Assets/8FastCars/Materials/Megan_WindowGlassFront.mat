@@ -297,7 +297,7 @@ Material:
     m_Colors:
     - _BaseColor: {r: 0.06617645, g: 0.06617645, b: 0.06617645, a: 0.728}
     - _BaseColorMap_MipInfo: {r: 0, g: 0, b: 0, a: 0}
-    - _Color: {r: 0.06617643, g: 0.06617643, b: 0.06617643, a: 0.728}
+    - _Color: {r: 0.5915361, g: 0.5934523, b: 0.5943396, a: 0.728}
     - _DiffusionProfileAsset: {r: 0, g: 0, b: 0, a: 0}
     - _DoubleSidedConstants: {r: 1, g: 1, b: -1, a: 0}
     - _EmissionColor: {r: 1, g: 1, b: 1, a: 1}
@@ -315,6 +315,7 @@ Material:
     - _UVMappingMask: {r: 1, g: 0, b: 0, a: 0}
     - _UVMappingMaskEmissive: {r: 1, g: 0, b: 0, a: 0}
   m_BuildTextureStacks: []
+  m_AllowLocking: 1
 --- !u!114 &3180205908294554114
 MonoBehaviour:
   m_ObjectHideFlags: 11

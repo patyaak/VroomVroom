@@ -8,12 +8,27 @@ public class OpponentCar : MonoBehaviour
     public float movingSpeed;
     public float turningSpeed = 50f;
     public float breakSpeed = 12f;
+    public float acceleration = 8f;
+    public float destinationReachDistance = 2f;
 
     [Header("Destination Var")]
     public Vector3 destination;
     public bool destinationReached;
 
-    private void Update()
+    private Rigidbody carRigidbody;
+    private float currentSpeed;
+
+    private void Awake()
+    {
+        carRigidbody = GetComponent<Rigidbody>();
+
+        if (carRigidbody != null)
+        {
+            carRigidbody.interpolation = RigidbodyInterpolation.Interpolate;
+        }
+    }
+
+    private void FixedUpdate()
     {
         Drive();
     }
@@ -26,18 +41,32 @@ public class OpponentCar : MonoBehaviour
             destinationDirection.y = 0;
             float destinationDistance = destinationDirection.magnitude;
 
-            if (destinationDistance >= breakSpeed)
+            if (destinationDistance > destinationReachDistance)
             {
-                //steering
                 destinationReached = false;
                 Quaternion targetRotation = Quaternion.LookRotation(destinationDirection);
-                transform.rotation = Quaternion.RotateTowards(transform.rotation, targetRotation, turningSpeed * Time.deltaTime);
+                Quaternion nextRotation = Quaternion.RotateTowards(transform.rotation, targetRotation, turningSpeed * Time.fixedDeltaTime);
 
-                //move vehicle
-                transform.Translate(Vector3.forward * movingSpeed * Time.deltaTime);
+                float slowDownDistance = Mathf.Max(breakSpeed, destinationReachDistance);
+                float speedMultiplier = Mathf.Clamp01(destinationDistance / slowDownDistance);
+                float targetSpeed = movingSpeed * speedMultiplier;
+                currentSpeed = Mathf.MoveTowards(currentSpeed, targetSpeed, acceleration * Time.fixedDeltaTime);
+
+                Vector3 nextPosition = transform.position + nextRotation * Vector3.forward * currentSpeed * Time.fixedDeltaTime;
+
+                if (carRigidbody != null && !carRigidbody.isKinematic)
+                {
+                    carRigidbody.MoveRotation(nextRotation);
+                    carRigidbody.MovePosition(nextPosition);
+                }
+                else
+                {
+                    transform.SetPositionAndRotation(nextPosition, nextRotation);
+                }
             }
             else
             {
+                currentSpeed = 0f;
                 destinationReached = true;
             }
         }
