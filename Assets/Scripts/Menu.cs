@@ -46,7 +46,8 @@ public class Menu : MonoBehaviour
         {
             TimerText.SetActive(false);
         }
-            GameIsStopped = false;
+        GameIsStopped = false;
+        SoundManager.Instance?.ResumeAccelerateLoop();
     }
 
     public void Pause()
@@ -57,6 +58,7 @@ public class Menu : MonoBehaviour
         Time.timeScale = 0f;
         TimerText.SetActive(false);
         GameIsStopped = true;
+        SoundManager.Instance?.PauseAccelerateLoop();
     }
     public void Restart()
     {
@@ -67,7 +69,7 @@ public class Menu : MonoBehaviour
 
     public void LoadMenu()
     {
-        SceneManager.LoadScene("Garage");
+        SceneManager.LoadScene("IntroScene");
         Time.timeScale = 1f;
     }
 

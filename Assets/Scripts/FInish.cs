@@ -1,8 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
 using TMPro;
-
-//using Unity.VisualScripting;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
@@ -13,7 +11,12 @@ public class FInish : MonoBehaviour
     public GameObject finishUI;
     public GameObject playerUI;
     public GameObject playerCar;
-  
+
+    [Header("HUD UI To Turn Off On Finish")]
+    public GameObject speedMeter;
+    public GameObject miniMap;
+    public GameObject pauseBtn;
+
     [Header("Win/Lose Status")]
     public TextMeshProUGUI status;
     public TextMeshProUGUI rankText;  // Text to display player's finishing position
@@ -37,8 +40,13 @@ public class FInish : MonoBehaviour
         if (!gameObject.GetComponent<Collider>().enabled)
             return;
 
-        if (other.gameObject.tag == "Player")
+        if (other.gameObject.CompareTag("Player"))
         {
+            if (playerCar == null)
+            {
+                playerCar = other.gameObject;
+            }
+
             playerPosition = finishPosition;
             finishPosition++;
             finishedCars.Add(other.gameObject);
@@ -51,7 +59,7 @@ public class FInish : MonoBehaviour
             // Set status text based on player position
             SetPlayerRankText();
         }
-        else if (other.gameObject.tag == "OpponentCar")
+        else if (other.gameObject.CompareTag("OpponentCar"))
         {
             // Add opponent car to finished list and increment position
             finishedCars.Add(other.gameObject);
@@ -67,6 +75,8 @@ public class FInish : MonoBehaviour
 
     private void SetPlayerRankText()
     {
+        if (status == null || rankText == null) return;
+
         // Set appropriate text based on player position
         switch (playerPosition)
         {
@@ -107,22 +117,77 @@ public class FInish : MonoBehaviour
     IEnumerator FinishZoneTimer()
     {
         yield return new WaitForSeconds(3f);
-        finishUI.SetActive(true);
-        playerUI.SetActive(false);
-        playerCar.SetActive(false);
+
+        FindUIElementsIfNeeded();
+
+        // 1. Show Finish UI
+        if (finishUI != null) finishUI.SetActive(true);
+
+        // 2. Turn OFF HUD elements (Speedometer, MiniMap, Pause Button, Player UI)
+        if (playerUI != null) playerUI.SetActive(false);
+        if (speedMeter != null) speedMeter.SetActive(false);
+        if (miniMap != null) miniMap.SetActive(false);
+        if (pauseBtn != null) pauseBtn.SetActive(false);
+
+        // Hide wrong direction UI if active
+        GameObject wrongDir = GameObject.Find("Wrong Direction");
+        if (wrongDir == null) wrongDir = GameObject.Find("WrongDirection");
+        if (wrongDir != null) wrongDir.SetActive(false);
+
+        // 3. Fix "No cameras rendering": Keep Camera rendering scene background
+        if (playerCar != null)
+        {
+            // Disable player control script & apply brakes so car stops cleanly
+            PlayerCarController controller = playerCar.GetComponent<PlayerCarController>();
+            if (controller != null)
+            {
+                controller.ApplyBreaks();
+                controller.enabled = false;
+            }
+
+            // Ensure Main Camera is detached if child of car, so it doesn't get disabled
+            Camera mainCam = Camera.main;
+            if (mainCam == null) mainCam = FindObjectOfType<Camera>();
+
+            if (mainCam != null && mainCam.transform.IsChildOf(playerCar.transform))
+            {
+                mainCam.transform.SetParent(null);
+            }
+        }
+
         yield return new WaitForSeconds(5f);
         Time.timeScale = 0f;
     }
 
+    private void FindUIElementsIfNeeded()
+    {
+        if (speedMeter == null)
+        {
+            speedMeter = GameObject.Find("SpeedMeter");
+            if (speedMeter == null) speedMeter = GameObject.Find("Speedometer");
+            if (speedMeter == null) speedMeter = GameObject.Find("SpeedometerCanvas");
+        }
+
+        if (miniMap == null)
+        {
+            miniMap = GameObject.Find("MiniMapCanvas");
+            if (miniMap == null) miniMap = GameObject.Find("MiniMap");
+        }
+
+        if (pauseBtn == null)
+        {
+            pauseBtn = GameObject.Find("PauseBtn");
+            if (pauseBtn == null) pauseBtn = GameObject.Find("PauseButton");
+        }
+    }
 
     public void ConfirmationPanelClicked()
     {
-        ConfirmationPanel.SetActive(true);
+        if (ConfirmationPanel != null) ConfirmationPanel.SetActive(true);
     }
 
     public void NoBtnClicked()
     {
-        ConfirmationPanel.SetActive(false);
-   
+        if (ConfirmationPanel != null) ConfirmationPanel.SetActive(false);
     }
 }

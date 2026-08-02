@@ -47,21 +47,31 @@ public class OpponentCarSplineFollower : MonoBehaviour, IRaceParticipant
 
     [Header("Opponent Avoidance")]
     public bool avoidOtherOpponents = true;
-    public float avoidanceRadius = 4f;
-    public float avoidanceLaneOffset = 1.4f;
-    public float avoidanceSmoothness = 4f;
-    public float minimumOpponentDistance = 2.6f;
-    public float separationStrength = 8f;
+    [Tooltip("How far ahead/around to detect other cars for avoidance.")]
+    public float avoidanceDetectionRadius = 8f;
+    [Tooltip("How far to the side to steer when avoiding (lane change amount).")]
+    public float avoidanceLaneOffset = 2.75f;
+    [Tooltip("How smoothly the car steers into and out of the avoidance lane. Higher = faster transition.")]
+    public float avoidanceSmoothness = 3f;
+    [Tooltip("How close another car must be before triggering a lane change.")]
+    public float avoidanceTriggerDistance = 6f;
+    [Tooltip("How far away a car must be before the avoidance lane change ends.")]
+    public float avoidanceClearDistance = 10f;
     public float frontBlockDistance = 5f;
     public float sideBlockWidth = 2.2f;
     public float blockedBrakeSpeed = 18f;
     public float pathBlockDistance = 8f;
+    [Tooltip("Minimum distance before the separation force kicks in.")]
+    public float separationMinDistance = 5f;
+    [Tooltip("Strength multiplier for the separation push.")]
+    public float separationStrength = 0.5f;
 
     private LTSpline path;
     private Vector3[] linearPoints;
     private float[] linearDistances;
     private float linearPathDistance;
     private Rigidbody carRigidbody;
+    private Collider carCollider;
     private float progress;
     private float currentSpeed;
     private int completedLaps;
@@ -69,6 +79,8 @@ public class OpponentCarSplineFollower : MonoBehaviour, IRaceParticipant
     private Vector3 smoothedGroundNormal = Vector3.up;
     private bool hasGroundPosition;
     private float currentAvoidanceOffset;
+    private float targetAvoidanceOffset;
+    private bool isAvoidingOpponent;
 
     private static readonly System.Collections.Generic.List<OpponentCarSplineFollower> ActiveFollowers =
         new System.Collections.Generic.List<OpponentCarSplineFollower>();
@@ -91,6 +103,11 @@ public class OpponentCarSplineFollower : MonoBehaviour, IRaceParticipant
         DisableOldWaypointMovement();
 
         carRigidbody = GetComponent<Rigidbody>();
+        carCollider = GetComponent<Collider>();
+        if (carCollider == null)
+        {
+            carCollider = GetComponentInChildren<Collider>();
+        }
 
         if (carRigidbody != null)
         {
@@ -147,7 +164,8 @@ public class OpponentCarSplineFollower : MonoBehaviour, IRaceParticipant
             lookPosition = SnapPositionToGround(lookPosition, ref lookGroundPosition, ref lookGroundNormal, ref hasLookGroundPosition);
         }
 
-        position += GetOpponentSeparationOffset(position, groundNormal);
+        // Smooth separation: gradually pushes cars apart when they're too close.
+        UpdateSeparation(ref position);
 
         Vector3 direction = Vector3.ProjectOnPlane(lookPosition - position, groundNormal);
 
@@ -163,7 +181,9 @@ public class OpponentCarSplineFollower : MonoBehaviour, IRaceParticipant
             rotationSmoothness * Time.fixedDeltaTime
         );
 
-        if (carRigidbody != null && !carRigidbody.isKinematic)
+        // Always use MovePosition/MoveRotation so physics collision detection works,
+        // even for kinematic rigidbodies (required for Continuous collision detection).
+        if (carRigidbody != null)
         {
             carRigidbody.MovePosition(position);
             carRigidbody.MoveRotation(nextRotation);
@@ -326,15 +346,26 @@ public class OpponentCarSplineFollower : MonoBehaviour, IRaceParticipant
         return laneOffset + currentAvoidanceOffset;
     }
 
+    /// <summary>
+    /// Smooth lane-change avoidance system. When a nearby opponent is detected,
+    /// the car commits to steering left or right. It holds that offset until
+    /// the opponent is fully clear, then smoothly returns to its original lane.
+    /// </summary>
     private void UpdateAvoidanceOffset()
     {
         if (!avoidOtherOpponents || ActiveFollowers.Count <= 1)
         {
+            // No opponents — smoothly return to center.
+            targetAvoidanceOffset = 0f;
+            isAvoidingOpponent = false;
             currentAvoidanceOffset = Mathf.Lerp(currentAvoidanceOffset, 0f, avoidanceSmoothness * Time.fixedDeltaTime);
             return;
         }
 
-        float targetAvoidanceOffset = 0f;
+        // Find the closest opponent.
+        float closestDistance = float.MaxValue;
+        OpponentCarSplineFollower closestOpponent = null;
+        Vector3 closestToOther = Vector3.zero;
 
         for (int i = 0; i < ActiveFollowers.Count; i++)
         {
@@ -343,15 +374,52 @@ public class OpponentCarSplineFollower : MonoBehaviour, IRaceParticipant
                 continue;
 
             Vector3 toOther = other.transform.position - transform.position;
-            if (toOther.sqrMagnitude > avoidanceRadius * avoidanceRadius)
-                continue;
+            toOther.y = 0f;
+            float dist = toOther.magnitude;
 
-            float side = Vector3.Dot(transform.right, toOther) >= 0f ? -1f : 1f;
-            float distanceFactor = 1f - Mathf.Clamp01(toOther.magnitude / avoidanceRadius);
-            targetAvoidanceOffset += side * avoidanceLaneOffset * distanceFactor;
+            if (dist < closestDistance)
+            {
+                closestDistance = dist;
+                closestOpponent = other;
+                closestToOther = toOther;
+            }
         }
 
-        targetAvoidanceOffset = Mathf.Clamp(targetAvoidanceOffset, -avoidanceLaneOffset, avoidanceLaneOffset);
+        if (closestOpponent == null)
+        {
+            targetAvoidanceOffset = 0f;
+            isAvoidingOpponent = false;
+            currentAvoidanceOffset = Mathf.Lerp(currentAvoidanceOffset, 0f, avoidanceSmoothness * Time.fixedDeltaTime);
+            return;
+        }
+
+        // Phase 1: TRIGGER — opponent is close, start a lane change.
+        if (closestDistance < avoidanceTriggerDistance)
+        {
+            if (!isAvoidingOpponent)
+            {
+                // Decide which side to steer to (away from the opponent).
+                // Positive dot = opponent is to our right → steer left (negative offset).
+                // Negative dot = opponent is to our left → steer right (positive offset).
+                float sideSign = Vector3.Dot(transform.right, closestToOther);
+                targetAvoidanceOffset = sideSign >= 0f ? -avoidanceLaneOffset : avoidanceLaneOffset;
+                isAvoidingOpponent = true;
+            }
+            // If already avoiding, keep the committed direction (don't flip mid-maneuver).
+        }
+        // Phase 2: HOLD — still somewhat close, maintain the lane offset.
+        else if (closestDistance < avoidanceClearDistance && isAvoidingOpponent)
+        {
+            // Keep the current target offset, just hold position in the avoidance lane.
+        }
+        // Phase 3: CLEAR — opponent is far away, smoothly return to the original lane.
+        else
+        {
+            targetAvoidanceOffset = 0f;
+            isAvoidingOpponent = false;
+        }
+
+        // Smoothly interpolate toward the target offset for a natural lane-change feel.
         currentAvoidanceOffset = Mathf.Lerp(
             currentAvoidanceOffset,
             targetAvoidanceOffset,
@@ -359,12 +427,15 @@ public class OpponentCarSplineFollower : MonoBehaviour, IRaceParticipant
         );
     }
 
-    private Vector3 GetOpponentSeparationOffset(Vector3 targetPosition, Vector3 groundNormal)
+    /// <summary>
+    /// Uses Box Colliders (Physics.ComputePenetration) to accurately detect physical
+    /// 3D box overlaps between kinematic opponent cars, and shifts currentAvoidanceOffset
+    /// so position changes persist smoothly without snapping back on subsequent frames.
+    /// </summary>
+    private void UpdateSeparation(ref Vector3 position)
     {
-        if (!avoidOtherOpponents || ActiveFollowers.Count <= 1 || minimumOpponentDistance <= 0f)
-            return Vector3.zero;
-
-        Vector3 separationOffset = Vector3.zero;
+        if (!avoidOtherOpponents || ActiveFollowers.Count <= 1)
+            return;
 
         for (int i = 0; i < ActiveFollowers.Count; i++)
         {
@@ -372,29 +443,54 @@ public class OpponentCarSplineFollower : MonoBehaviour, IRaceParticipant
             if (other == null || other == this)
                 continue;
 
-            Vector3 awayFromOther = targetPosition - other.transform.position;
-            awayFromOther.y = 0f;
-            float distance = awayFromOther.magnitude;
+            Vector3 toOther = other.transform.position - position;
+            toOther.y = 0f;
+            float distance = toOther.magnitude;
 
-            if (distance >= minimumOpponentDistance)
+            if (distance > 15f) // Quick distance check for efficiency
                 continue;
 
-            Vector3 direction;
-            if (distance > 0.01f)
+            // 1. Box Collider Physical Overlap Check via Physics.ComputePenetration
+            if (carCollider != null && other.carCollider != null)
             {
-                direction = awayFromOther / distance;
-            }
-            else
-            {
-                float side = startProgress >= other.startProgress ? 1f : -1f;
-                direction = transform.right * side;
+                Vector3 direction;
+                float dist;
+                bool isPenetrating = Physics.ComputePenetration(
+                    carCollider, position, transform.rotation,
+                    other.carCollider, other.transform.position, other.transform.rotation,
+                    out direction, out dist
+                );
+
+                if (isPenetrating && dist > 0.001f)
+                {
+                    direction.y = 0f;
+                    float lateralShift = Vector3.Dot(transform.right, direction.normalized) * dist;
+
+                    if (Mathf.Abs(lateralShift) < 0.01f)
+                    {
+                        float pushSide = Vector3.Dot(transform.right, toOther) >= 0f ? -1f : 1f;
+                        lateralShift = pushSide * dist;
+                    }
+
+                    // Crucial: Update currentAvoidanceOffset so the change persists on future frames!
+                    currentAvoidanceOffset += lateralShift * separationStrength;
+                    targetAvoidanceOffset = currentAvoidanceOffset;
+                    position += transform.right * (lateralShift * separationStrength);
+                    continue;
+                }
             }
 
-            float pushAmount = minimumOpponentDistance - distance;
-            separationOffset += direction * pushAmount;
+            // 2. Proximity Proactive Nudge (before colliders touch)
+            if (separationMinDistance > 0f && distance < separationMinDistance && distance > 0.01f)
+            {
+                float lateralDot = Vector3.Dot(transform.right, toOther);
+                float pushSide = lateralDot >= 0f ? -1f : 1f;
+                float overlapAmount = (separationMinDistance - distance) * Time.fixedDeltaTime;
+
+                currentAvoidanceOffset += pushSide * overlapAmount * separationStrength;
+                position += transform.right * (pushSide * overlapAmount * separationStrength);
+            }
         }
-
-        return separationOffset * separationStrength * Time.fixedDeltaTime;
     }
 
     private bool IsOpponentBlockingFront()
